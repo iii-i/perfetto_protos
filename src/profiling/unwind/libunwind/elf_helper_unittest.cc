@@ -35,6 +35,14 @@ namespace perfetto {
 namespace profiling {
 namespace {
 
+// The synthetic ELFs below are built by writing native-endian struct fields,
+// so they must declare the host byte order.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+constexpr unsigned char kNativeElfData = ELFDATA2MSB;
+#else
+constexpr unsigned char kNativeElfData = ELFDATA2LSB;
+#endif
+
 TEST(ElfHelperTest, GetElfLoadBiasInvalidInputs) {
   EXPECT_EQ(GetElfLoadBias(nullptr, 0), 0u);
   const char not_elf[] = "NOT_AN_ELF_BINARY_HEADER";
@@ -43,7 +51,7 @@ TEST(ElfHelperTest, GetElfLoadBiasInvalidInputs) {
   Elf64_Ehdr truncated_ehdr{};
   memcpy(truncated_ehdr.e_ident, ELFMAG, SELFMAG);
   truncated_ehdr.e_ident[EI_CLASS] = ELFCLASS64;
-  truncated_ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+  truncated_ehdr.e_ident[EI_DATA] = kNativeElfData;
   truncated_ehdr.e_ident[EI_VERSION] = EV_CURRENT;
   truncated_ehdr.e_version = EV_CURRENT;
   truncated_ehdr.e_ehsize = sizeof(Elf64_Ehdr);
@@ -61,7 +69,7 @@ TEST(ElfHelperTest, GetElfLoadBiasSynthetic64) {
 
   memcpy(image.ehdr.e_ident, ELFMAG, SELFMAG);
   image.ehdr.e_ident[EI_CLASS] = ELFCLASS64;
-  image.ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+  image.ehdr.e_ident[EI_DATA] = kNativeElfData;
   image.ehdr.e_ident[EI_VERSION] = EV_CURRENT;
   image.ehdr.e_type = ET_DYN;
   image.ehdr.e_machine = EM_X86_64;
@@ -94,7 +102,7 @@ TEST(ElfHelperTest, ParseElfSymbolsInvalidInputs) {
   Elf64_Ehdr truncated_ehdr{};
   memcpy(truncated_ehdr.e_ident, ELFMAG, SELFMAG);
   truncated_ehdr.e_ident[EI_CLASS] = ELFCLASS64;
-  truncated_ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+  truncated_ehdr.e_ident[EI_DATA] = kNativeElfData;
   truncated_ehdr.e_ident[EI_VERSION] = EV_CURRENT;
   truncated_ehdr.e_version = EV_CURRENT;
   truncated_ehdr.e_ehsize = sizeof(Elf64_Ehdr);
@@ -124,7 +132,7 @@ TEST(ElfHelperTest, ParseElfSymbolsSyntheticFilteringAndSorting) {
 
   memcpy(image.ehdr.e_ident, ELFMAG, SELFMAG);
   image.ehdr.e_ident[EI_CLASS] = ELFCLASS64;
-  image.ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+  image.ehdr.e_ident[EI_DATA] = kNativeElfData;
   image.ehdr.e_ident[EI_VERSION] = EV_CURRENT;
   image.ehdr.e_type = ET_DYN;
   image.ehdr.e_machine = EM_X86_64;
