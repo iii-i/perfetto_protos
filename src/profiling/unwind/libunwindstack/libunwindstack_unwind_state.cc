@@ -109,6 +109,8 @@ std::unique_ptr<unwindstack::Regs> ToLibUnwindstackRegs(
       return regs;
     }
     case CpuArch::UNKNOWN:
+    case CpuArch::S390X:
+      // libunwindstack has no s390x support.
       return nullptr;
   }
   return nullptr;

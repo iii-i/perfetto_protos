@@ -21,8 +21,9 @@
 // Use CreateRegsFromRawData() to unpack into CpuRegisters.
 //
 // ARM, ARM64, and RISC-V implementations are from libunwindstack's
-// RegsGetLocal.h; x86 and x86_64 are adapted into inline assembly from
-// libunwindstack's AsmGetRegsX86.S and AsmGetRegsX86_64.S.
+// RegsGetLocal.h; x86, x86_64, and s390x are adapted into inline assembly
+// from libunwindstack's AsmGetRegsX86.S, AsmGetRegsX86_64.S, and
+// AsmGetRegsS390x.S.
 
 #ifndef SRC_PROFILING_UNWIND_GET_ASM_REGS_H_
 #define SRC_PROFILING_UNWIND_GET_ASM_REGS_H_
@@ -124,6 +125,21 @@ inline __attribute__((__always_inline__)) void GetAsmRegs(void* reg_data) {
       : [base] "+r"(reg_data)
       :
       : "t1", "memory");
+}
+#elif defined(__s390x__)
+inline __attribute__((__always_inline__)) void GetAsmRegs(void* reg_data) {
+  // r0 cannot be used as a base register, so pin the buffer address to r1.
+  register uintptr_t base __asm__("r1") = reinterpret_cast<uintptr_t>(reg_data);
+  asm volatile(
+      "1:\n"
+      "stmg %%r0, %%r15, 0(%[base])\n"
+      // Store the asm address into S390X_REG_PSWA rather than the return
+      // address, like the other architectures.
+      "larl %%r0, 1b\n"
+      "stg %%r0, 264(%[base])\n"
+      :
+      : [base] "r"(base)
+      : "r0", "memory");
 }
 #elif defined(__x86_64__)
 inline __attribute__((__always_inline__)) void GetAsmRegs(void* reg_data) {
