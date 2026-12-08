@@ -385,6 +385,10 @@ config("default") {
     cflags += [ "-fno-omit-frame-pointer" ]
   } else if (current_cpu == "x64") {
     cflags += [ "-fno-omit-frame-pointer" ]  # For perf profiling.
+  } else if (current_cpu == "s390x") {
+    # Clang, unlike gcc, does not emit unwind tables on s390x by default;
+    # DWARF-based unwinding (heapprofd, traced_perf) needs them.
+    cflags += [ "-fasynchronous-unwind-tables" ]
   }
 
   if (is_wasm) {
