@@ -553,6 +553,7 @@ UnwindResult LibunwindProcessState::Unwind(const UnwindInputSample& sample,
                              /*adjust_pc=*/false, options.resolve_names);
     if (!frame.map_info) {
       result.error_code = UnwindErrorCode::kInvalidMap;
+      result.maps_stale = true;
       if (!skipping_initial_maps) {
         out_frames->push_back(std::move(frame));
       }
