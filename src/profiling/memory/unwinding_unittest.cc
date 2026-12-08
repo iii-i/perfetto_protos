@@ -98,11 +98,14 @@ RecordMemory __attribute__((noinline)) GetRecord(WireMessage* msg) {
   *metadata = {};
 
   const char* stackend = GetThreadStackRange().end;
-  const char* stackptr = reinterpret_cast<char*>(__builtin_frame_address(0));
   // Need to zero-initialize to make MSAN happy. MSAN does not see the writes
   // from GetAsmRegs (as it is in assembly) and complains otherwise.
   memset(metadata->register_data, 0, sizeof(metadata->register_data));
   GetAsmRegs(metadata->register_data);
+  // __builtin_frame_address(0) is the caller's frame base on s390x, so use
+  // the captured SP, which is the current frame's on every architecture.
+  const char* stackptr = reinterpret_cast<char*>(
+      CreateRegsFromRawData(CurrentCpuArch(), metadata->register_data)->sp());
 
   if (stackend < stackptr) {
     PERFETTO_FATAL("Stacktop >= stackend.");

@@ -61,9 +61,9 @@ __attribute__((noinline)) void CaptureUnwindSampleLeaf(
     out->regs[i] = reg_data[i];
   }
 
-  const auto* sp_ptr =
-      reinterpret_cast<const uint8_t*>(__builtin_frame_address(0));
-  out->regs.set_sp(reinterpret_cast<uint64_t>(sp_ptr));
+  // __builtin_frame_address(0) is the caller's frame base on s390x, so use
+  // the captured SP, which is the current frame's on every architecture.
+  const auto* sp_ptr = reinterpret_cast<const uint8_t*>(out->regs.sp());
 
   const size_t copy_bytes =
       outer_frame_addr > sp_ptr
