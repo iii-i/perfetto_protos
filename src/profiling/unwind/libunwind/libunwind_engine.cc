@@ -59,12 +59,16 @@ namespace profiling {
 namespace {
 
 // libunwind's UNW_X86_64_* register numbering follows the DWARF (System V
-// ABI) ordering, as does X86_64Reg in cpu_registers.h. Pin that down so the
-// `access_reg` accessor can index CpuRegisters directly.
+// ABI) ordering, as does X86_64Reg in cpu_registers.h, so the `access_reg`
+// accessor can index CpuRegisters directly. UNW_S390X_* GPRs likewise match
+// S390xReg; UNW_S390X_IP (= UNW_REG_IP) maps to the PSW address, which
+// S390xReg stores after the FPRs. The FPRs are not sampled and not needed
+// for unwinding.
 // TODO(safayat): Add 32-bit x86 (__i386__ / UNW_X86_*) support if needed.
 constexpr bool RegEq(int unw, int ours) {
   return unw == ours;
 }
+#if defined(__x86_64__)
 static_assert(RegEq(UNW_X86_64_RAX, X86_64_REG_RAX) &&
                   RegEq(UNW_X86_64_RDX, X86_64_REG_RDX) &&
                   RegEq(UNW_X86_64_RCX, X86_64_REG_RCX) &&
@@ -77,6 +81,35 @@ static_assert(RegEq(UNW_X86_64_RAX, X86_64_REG_RAX) &&
                   RegEq(UNW_X86_64_R15, X86_64_REG_R15) &&
                   RegEq(UNW_X86_64_RIP, X86_64_REG_RIP),
               "libunwind x86_64 register numbering must match X86_64Reg");
+#elif defined(__s390x__)
+static_assert(RegEq(UNW_S390X_R0, S390X_REG_R0) &&
+                  RegEq(UNW_S390X_R15, S390X_REG_R15),
+              "libunwind s390x GPR numbering must match S390xReg");
+#endif
+
+// Maps an unw_regnum_t to a CpuRegisters index, or returns false for
+// registers that are not sampled (FPRs) or do not exist.
+inline bool RegToCpuRegistersIndex(unw_regnum_t regnum, size_t* index) {
+#if defined(__x86_64__)
+  if (regnum < UNW_X86_64_RAX || regnum > UNW_X86_64_RIP)
+    return false;
+  *index = static_cast<size_t>(regnum);
+  return true;
+#elif defined(__s390x__)
+  if (regnum == UNW_S390X_IP) {
+    *index = S390X_REG_PSWA;
+    return true;
+  }
+  if (regnum < UNW_S390X_R0 || regnum > UNW_S390X_R15)
+    return false;
+  *index = static_cast<size_t>(regnum);
+  return true;
+#else
+  (void)regnum;
+  (void)index;
+  return false;
+#endif
+}
 
 struct CursorState {
   LibunwindProcessState* state = nullptr;
@@ -156,9 +189,10 @@ int AccessReg(unw_addr_space_t /*as*/,
     return -UNW_EINVAL;
   auto* cursor = static_cast<CursorState*>(arg);
   const CpuRegisters& r = *cursor->sample->regs;
-  if (regnum < UNW_X86_64_RAX || regnum > UNW_X86_64_RIP)
+  size_t index;
+  if (!RegToCpuRegistersIndex(regnum, &index))
     return -UNW_EBADREG;
-  *valp = r[static_cast<size_t>(regnum)];
+  *valp = r[index];
   return 0;
 }
 
@@ -407,6 +441,7 @@ namespace {
 
 FrameData BuildFrameFromPcImpl(LibunwindProcessState* state,
                                uint64_t pc,
+                               CpuArch arch,
                                bool adjust_pc,
                                bool resolve_names) {
   FrameData frame{};
@@ -423,7 +458,9 @@ FrameData BuildFrameFromPcImpl(LibunwindProcessState* state,
 
   uint64_t relative_pc =
       pc - map_info->map_start + map_info->map_offset + map_info->map_load_bias;
-  uint64_t pc_adjustment = (adjust_pc && relative_pc > 0 && pc > 0) ? 1 : 0;
+  uint64_t pc_adjustment = (adjust_pc && relative_pc > 0 && pc > 0)
+                               ? ReturnAddressAdjustment(arch)
+                               : 0;
   frame.rel_pc = relative_pc - pc_adjustment;
   frame.pc = pc - pc_adjustment;
   frame.symbol_status =
@@ -456,9 +493,10 @@ FrameData BuildFrameFromPcImpl(LibunwindProcessState* state,
 }  // namespace
 
 FrameData LibunwindProcessState::BuildFrameFromPc(uint64_t pc,
-                                                  CpuArch /*arch*/,
+                                                  CpuArch arch,
                                                   bool resolve_names) {
-  return BuildFrameFromPcImpl(this, pc, /*adjust_pc=*/true, resolve_names);
+  return BuildFrameFromPcImpl(this, pc, arch, /*adjust_pc=*/true,
+                              resolve_names);
 }
 
 UnwindResult LibunwindProcessState::Unwind(const UnwindInputSample& sample,
@@ -467,7 +505,7 @@ UnwindResult LibunwindProcessState::Unwind(const UnwindInputSample& sample,
   PERFETTO_DCHECK(out_frames != nullptr);
   out_frames->clear();
   UnwindResult result;
-  if (!sample.regs || sample.regs->arch != CpuArch::X86_64 || !addr_space_) {
+  if (!sample.regs || sample.regs->arch != CurrentCpuArch() || !addr_space_) {
     result.error_code = UnwindErrorCode::kBadArch;
     return result;
   }
@@ -501,14 +539,18 @@ UnwindResult LibunwindProcessState::Unwind(const UnwindInputSample& sample,
     prev_ip = ip;
     prev_sp = sp;
 
-    // Subtract 1 from caller return addresses (non-first, non-signal frames)
-    // so the PC points inside the `call` instruction rather than the
-    // following instruction (matching `libunwindstack` and Linux `perf`).
+    // Subtract the call-instruction size from caller return addresses
+    // (non-first, non-signal frames) so the PC points inside the `call`
+    // instruction rather than the following instruction (matching
+    // `libunwindstack` and Linux `perf`).
     const uint64_t frame_pc =
-        (!is_first_frame && !prev_was_signal_frame && ip > 0) ? ip - 1 : ip;
+        (!is_first_frame && !prev_was_signal_frame && ip > 0)
+            ? ip - ReturnAddressAdjustment(sample.regs->arch)
+            : ip;
 
-    FrameData frame = BuildFrameFromPcImpl(this, frame_pc, /*adjust_pc=*/false,
-                                           options.resolve_names);
+    FrameData frame =
+        BuildFrameFromPcImpl(this, frame_pc, sample.regs->arch,
+                             /*adjust_pc=*/false, options.resolve_names);
     if (!frame.map_info) {
       result.error_code = UnwindErrorCode::kInvalidMap;
       if (!skipping_initial_maps) {

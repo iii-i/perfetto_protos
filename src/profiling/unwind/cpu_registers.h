@@ -250,6 +250,27 @@ enum S390xReg : uint16_t {
   S390X_REG_PC = S390X_REG_PSWA,
 };
 
+// Bytes to subtract from a caller return address so that the PC points
+// inside the call instruction rather than after it. Mirrors
+// libunwindstack's GetPcAdjustment(); ARM's varies (2 or 4) with the
+// instruction encoding and is not expressible as a constant.
+constexpr uint64_t ReturnAddressAdjustment(CpuArch arch) {
+  switch (arch) {
+    case CpuArch::X86:
+    case CpuArch::X86_64:
+      return 1;
+    case CpuArch::ARM64:
+    case CpuArch::RISCV64:
+      return 4;
+    case CpuArch::S390X:
+      return 2;
+    case CpuArch::ARM:
+    case CpuArch::UNKNOWN:
+      return 0;
+  }
+  return 0;
+}
+
 struct CpuRegisters {
   static constexpr size_t kMaxRegs =
       std::max<size_t>({ARM_REG_MAX, ARM64_REG_MAX, X86_REG_MAX, X86_64_REG_MAX,

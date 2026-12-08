@@ -96,7 +96,7 @@ TEST(LibunwindEngineTest, BuildFrameFromPc) {
 
   // With resolve_names = true.
   FrameData frame = state->BuildFrameFromPc(pc, CurrentCpuArch(), true);
-  EXPECT_EQ(frame.pc, pc - 1);
+  EXPECT_EQ(frame.pc, pc - ReturnAddressAdjustment(CurrentCpuArch()));
   ASSERT_NE(frame.map_info, nullptr);
   EXPECT_FALSE(frame.map_info->map_name.empty());
   EXPECT_EQ(frame.symbol_status, SymbolStatus::kResolved);
@@ -104,7 +104,7 @@ TEST(LibunwindEngineTest, BuildFrameFromPc) {
 
   // With resolve_names = false.
   FrameData frame_no_sym = state->BuildFrameFromPc(pc, CurrentCpuArch(), false);
-  EXPECT_EQ(frame_no_sym.pc, pc - 1);
+  EXPECT_EQ(frame_no_sym.pc, pc - ReturnAddressAdjustment(CurrentCpuArch()));
   ASSERT_NE(frame_no_sym.map_info, nullptr);
   EXPECT_EQ(frame_no_sym.symbol_status, SymbolStatus::kNotAttempted);
   EXPECT_TRUE(frame_no_sym.function_name.empty());
