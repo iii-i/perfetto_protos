@@ -56,7 +56,7 @@ source_set("proc_pid_maps") {
 }
 
 _use_libunwind = perfetto_unwinder_backend == "libunwind" && is_linux &&
-                 !is_android && current_cpu == "x64"
+                 !is_android && (current_cpu == "x64" || current_cpu == "s390x")
 
 group("unwind_backend") {
   if (_use_libunwind) {

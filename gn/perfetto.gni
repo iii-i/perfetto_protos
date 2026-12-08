@@ -571,5 +571,6 @@ assert(perfetto_unwinder_backend == "libunwindstack" ||
        "perfetto_unwinder_backend must be 'libunwindstack' or 'libunwind'")
 
 assert(perfetto_unwinder_backend != "libunwind" ||
-           (is_linux && !is_android && current_cpu == "x64"),
-       "libunwind backend is only supported on Linux x86_64")
+           (is_linux && !is_android &&
+                (current_cpu == "x64" || current_cpu == "s390x")),
+       "libunwind backend is only supported on Linux x86_64 and s390x")
