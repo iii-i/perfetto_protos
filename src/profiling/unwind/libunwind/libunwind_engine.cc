@@ -388,8 +388,22 @@ int LibunwindProcessState::FindProcInfo(unw_addr_space_t as,
     mapped->edi.size = mapped->size;
     mapped->edi.di_cache.format = -1;
     mapped->edi.di_debug.format = -1;
-    dwarf_find_unwind_table(&mapped->edi, as, map->map_name.c_str(),
-                            map->map_start, map->map_offset, ip);
+    // The kernel maps each PT_LOAD page-aligned, so a mapping's pgoff
+    // differs from the segment's p_offset when the linker did not align
+    // them (lld does not by default). dwarf_find_unwind_table identifies
+    // the mapped segment by an exact p_offset == mapoff match and derives
+    // the load bias from segbase, so pass the segment's own p_offset and
+    // runtime start.
+    uint64_t segbase = map->map_start;
+    uint64_t mapoff = map->map_offset;
+    if (auto pt_load = GetPtLoadCoveringFileOffset(
+            mapped->data, mapped->size,
+            ip - map->map_start + map->map_offset)) {
+      mapoff = pt_load->first;
+      segbase = map->map_start + (mapoff - map->map_offset);
+    }
+    dwarf_find_unwind_table(&mapped->edi, as, map->map_name.c_str(), segbase,
+                            mapoff, ip);
     mapped->table_segbase = map->map_start;
     mapped->table_mapoff = map->map_offset;
     mapped->unwind_table_parsed = true;

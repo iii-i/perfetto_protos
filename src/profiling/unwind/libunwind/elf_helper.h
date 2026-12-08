@@ -19,6 +19,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace perfetto {
@@ -36,6 +38,13 @@ struct ElfSymbol {
 };
 
 uint64_t GetElfLoadBias(const void* data, size_t size);
+
+// Returns {p_offset, p_vaddr} of the PT_LOAD whose file range covers
+// |file_offset|, or std::nullopt if there is none or |data| is not an ELF.
+std::optional<std::pair<uint64_t, uint64_t>> GetPtLoadCoveringFileOffset(
+    const void* data,
+    size_t size,
+    uint64_t file_offset);
 
 // Parses and sorts function symbols (Type = FUNC) from `.symtab` and `.dynsym`
 // in an mmap'd ELF image, mimicking `libunwindstack::Symbols` and Linux

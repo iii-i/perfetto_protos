@@ -89,6 +89,32 @@ uint64_t GetElfLoadBias(const void* data, size_t size) {
   return 0;
 }
 
+std::optional<std::pair<uint64_t, uint64_t>> GetPtLoadCoveringFileOffset(
+    const void* data,
+    size_t size,
+    uint64_t file_offset) {
+  ScopedElf elf(data, size);
+  if (!elf)
+    return std::nullopt;
+
+  size_t phnum = 0;
+  if (elf_getphdrnum(elf.get(), &phnum) != 0)
+    return std::nullopt;
+
+  for (size_t i = 0; i < phnum; ++i) {
+    if (i > static_cast<size_t>(std::numeric_limits<int>::max()))
+      break;
+    GElf_Phdr phdr;
+    if (!gelf_getphdr(elf.get(), static_cast<int>(i), &phdr))
+      continue;
+    if (phdr.p_type == PT_LOAD && file_offset >= phdr.p_offset &&
+        file_offset < phdr.p_offset + phdr.p_filesz) {
+      return std::make_pair(phdr.p_offset, phdr.p_vaddr);
+    }
+  }
+  return std::nullopt;
+}
+
 // Parses and sorts function symbols (`STT_FUNC`) from `.symtab` and `.dynsym`
 // via `libelf`/`gelf`, supporting both ELF32 and ELF64. Mirrors Linux `perf`'s
 // `elf_symtab__for_each_symbol` / `gelf_getsym` loop in
