@@ -471,6 +471,35 @@ if (enable_perfetto_heapprofd || enable_perfetto_traced_perf) {
     public_configs = [ "//buildtools:libunwindstack_config" ]
     public_deps = [ "//buildtools:libunwindstack" ]
   }
+
+  if (is_linux && !is_android) {
+    # Links against the system's prebuilt libunwind. Note that standard distro
+    # builds of libunwind enable `--enable-block-signals=yes` by default, which
+    # adds `rt_sigprocmask` syscall overhead per frame during remote DWARF
+    # cache lookups. Building libunwind from source in buildtools/ without
+    # `CONFIG_BLOCK_SIGNALS` can eliminate this overhead.
+    config("libunwind_config") {
+      libs = [
+        "unwind-generic",
+        "unwind",
+      ]
+    }
+
+    group("libunwind") {
+      public_configs = [ ":libunwind_config" ]
+    }
+
+    # Links against the system's libelf (standard SVR4 libelf/gelf API).
+    # Can later be swapped to a BSD-2-Clause buildtools/elftoolchain source_set
+    # for hermetic/static builds without changing callers.
+    config("libelf_config") {
+      libs = [ "elf" ]
+    }
+
+    group("libelf") {
+      public_configs = [ ":libelf_config" ]
+    }
+  }
 }
 
 # Used by src/profiling/perf for perf_regs.h.

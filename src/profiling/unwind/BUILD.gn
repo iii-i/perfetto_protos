@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import("../../../gn/perfetto.gni")
+import("../../../gn/test.gni")
 
 # Header-only register types and local register capture. Kept free of compiled
 # code so heapprofd_client can depend on it without pulling in the unwinder.
@@ -48,6 +49,38 @@ source_set("unwind_state") {
   ]
 }
 
+source_set("proc_pid_maps") {
+  public_deps = [ "../../base" ]
+  deps = [ "../../../gn:default_deps" ]
+  sources = [ "proc_pid_maps.h" ]
+}
+
+_use_libunwind = perfetto_unwinder_backend == "libunwind" && is_linux &&
+                 !is_android && current_cpu == "x64"
+
+group("unwind_backend") {
+  if (_use_libunwind) {
+    public_deps = [ "libunwind" ]
+  } else {
+    public_deps = [ "libunwindstack" ]
+  }
+}
+
+perfetto_unittest_source_set("unittests") {
+  testonly = true
+  deps = [
+    ":proc_pid_maps",
+    "../../../gn:default_deps",
+    "../../../gn:gtest_and_gmock",
+  ]
+  if (_use_libunwind) {
+    deps += [ "libunwind:unittests" ]
+  } else {
+    deps += [ "libunwindstack:unittests" ]
+  }
+  sources = [ "proc_pid_maps_unittest.cc" ]
+}
+
 if (enable_perfetto_benchmarks && enable_perfetto_traced_perf &&
     enable_perfetto_heapprofd) {
   source_set("benchmarks") {
@@ -58,7 +91,6 @@ if (enable_perfetto_benchmarks && enable_perfetto_traced_perf &&
       "../../../gn:default_deps",
       "../../../src/base",
       "../perf:unwinding",
-      "libunwindstack",
     ]
     sources = [ "unwind_benchmark.cc" ]
   }
